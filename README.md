@@ -12,6 +12,7 @@ src/main.cpp          본 프로그램 (상태 머신, 인터럽트, PWM, ADC, U
 src/hw_test.cpp       부품 점검 프로그램 (시리얼 메뉴로 부품 하나씩 시험)
 include/              헤더 폴더 (설명은 include/README)
 pc/bus_stop_monitor.py  PC 모니터 프로그램 (Python, tkinter + pyserial)
+docs/index.html       웹 모니터 사이트 (HTML + Web Serial, GitHub Pages)
 ```
 
 ## 사용 부품 · 핀
@@ -54,6 +55,19 @@ python bus_stop_monitor.py
 ```
 
 포트를 고르고 **연결**을 누르면 현재 상태(색상), 버스 거리, 모터 PWM, 온습도, 조도, 정차 시간, 예상 도착 시간이 실시간으로 표시됩니다. 버튼으로 승차 요청, 승차 완료, 비상정지, 상태 조회, 정차 시간 설정을 할 수 있습니다. PlatformIO 시리얼 모니터와 같은 포트를 동시에 열 수 없으니 모니터를 먼저 닫으세요.
+
+## 웹 모니터 사이트
+
+**https://jaejae06.github.io/smart-bus-stop/**
+
+설치 없이 **Chrome / Edge**에서 바로 쓰는 PC 프로그램입니다 (Web Serial API).
+
+1. 아두이노에 본 프로그램(`env:main`)을 업로드하고 VS Code 시리얼 모니터를 닫습니다.
+2. 사이트에서 **보드 연결**을 누르고 Arduino의 COM 포트를 고릅니다.
+3. 현재 상태(색상), 버스 거리, 모터 PWM, 온습도, 조도, 정차 시간, 예상 도착 시간이 실시간으로 표시됩니다.
+4. 버튼으로 승차 요청, 승차 완료, 비상정지, 상태 조회, 정차 시간 설정을 할 수 있습니다.
+
+`docs/index.html` 파일을 Chrome으로 직접 열어도 똑같이 동작합니다.
 
 ## UART 명령 (9600 8N1)
 
