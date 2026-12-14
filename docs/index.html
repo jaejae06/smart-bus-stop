@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>배리어프리 스마트 버스 정류장 - 웹 모니터</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; background: #f3f5f8; color: #222; }
+  header { background: #1d3f72; color: #fff; padding: 14px 20px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 13px; opacity: .8; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+  .card { background: #fff; border-radius: 10px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .card h2 { margin: 0 0 10px; font-size: 15px; color: #1d3f72; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { font: inherit; font-size: 15px; padding: 10px 16px; border: 0; border-radius: 8px; cursor: pointer; background: #2f6fd0; color: #fff; }
+  button:disabled { background: #b8c2d0; cursor: not-allowed; }
+  button.red { background: #d02020; }
+  button.gray { background: #666; }
+  #conn { font-weight: bold; color: #888; }
+  #state { font-size: 26px; font-weight: bold; color: #fff; background: #888; border-radius: 10px; padding: 16px; text-align: center; transition: background .3s; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-top: 12px; }
+  .val { background: #f3f5f8; border-radius: 8px; padding: 8px 10px; }
+  .val span { display: block; font-size: 12px; color: #666; }
+  .val b { font-size: 18px; }
+  input[type=number] { font: inherit; width: 70px; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
+  #log { height: 220px; overflow-y: auto; background: #111; color: #ddd; font-family: Consolas, monospace; font-size: 13px; padding: 8px; border-radius: 8px; white-space: pre-wrap; }
+  .st { color: #7fb8ff; } .info { color: #8fe08f; } .err { color: #ff8080; } .tx { color: #999; }
+  #warn { display: none; background: #fff3cd; border: 1px solid #f0c040; padding: 10px; border-radius: 8px; }
+  label.small { font-size: 13px; color: #555; }
+</style>
+</head>
+<body>
+<header>
+  <h1>배리어프리 스마트 버스 정류장 · 웹 모니터</h1>
+  <p>Arduino UNO와 USB(UART 9600 8N1)로 연결 · Web Serial API · Chrome / Edge 전용</p>
+</header>
+<main>
+  <div id="warn">이 브라우저는 Web Serial을 지원하지 않습니다. <b>Chrome</b> 또는 <b>Edge</b>로 열어 주세요.</div>
+
+  <section class="card">
+    <h2>연결</h2>
+    <div class="row">
+      <button id="btnConnect">보드 연결</button>
+      <button id="btnDisconnect" class="gray" disabled>연결 해제</button>
+      <span id="conn">● 연결 안 됨</span>
+    </div>
+    <p style="font-size:13px;color:#666;margin:8px 0 0">보드 연결을 누르고 목록에서 Arduino(COM 포트)를 고르세요. VS Code 시리얼 모니터가 켜져 있으면 먼저 닫아야 합니다.</p>
+  </section>
+
+  <section class="card">
+    <h2>현재 상태</h2>
+    <div id="state">-</div>
+    <div class="grid">
+      <div class="val"><span>버스 거리</span><b id="v-dist">-</b></div>
+      <div class="val"><span>모터 PWM (현재 / 설정)</span><b id="v-pwm">-</b></div>
+      <div class="val"><span>온도</span><b id="v-temp">-</b></div>
+      <div class="val"><span>습도</span><b id="v-hum">-</b></div>
+      <div class="val"><span>조도 · 조명</span><b id="v-light">-</b></div>
+      <div class="val"><span>정차 시간</span><b id="v-board">-</b></div>
+      <div class="val"><span>예상 도착 시간</span><b id="v-eta">-</b></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>명령</h2>
+    <div class="row">
+      <button class="cmd" data-c="g">승차 요청 (g)</button>
+      <button class="cmd" data-c="d">승차 완료 (d)</button>
+      <button class="cmd red" data-c="e">비상정지 / 해제 (e)</button>
+      <button class="cmd gray" data-c="?">상태 조회 (?)</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span>정차 시간</span>
+      <input id="boardSec" type="number" min="3" max="60" value="10"> 초
+      <button id="btnBoard" class="cmd-board">설정 (t)</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>로그</h2>
+    <label class="small"><input type="checkbox" id="showStatus"> 1초 상태 줄도 표시</label>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script>
+const STATE_INFO = {
+  IDLE: ["대기", "#3060d0"], MOVING: ["버스 이동 중", "#3060d0"], APPROACH: ["버스 접근 · 감속", "#e0a000"],
+  RAMP_DOWN: ["정차 · 발판 내림", "#20a040"], BOARDING: ["승차 중", "#20a040"], RAMP_UP: ["발판 올림", "#20a040"],
+  DEPARTING: ["출발", "#109090"], EMERGENCY: ["비상정지", "#d02020"], FAULT: ["오류 (버스 미감지)", "#d02020"]
+};
+// 예: state=MOVING dist=23.4cm pwm=150/150 temp=23.5C hum=45% light=620(OFF) board=10s eta=10.0s
+const STATUS_RE = /state=(\w+)\s+dist=([\d.]+)cm\s+pwm=(\d+)\/(\d+)\s+temp=(-?[\d.]+)C\s+hum=([\d.]+)%\s+light=(\d+)\((ON|OFF)\)\s+board=(\d+)s\s+eta=([\d.]+)s/;
+
+let port = null, reader = null, writer = null, keepReading = false, lastRx = 0;
+const $ = id => document.getElementById(id);
+
+function log(text, cls) {
+  const box = $("log");
+  const line = document.createElement("div");
+  if (cls) line.className = cls;
+  line.textContent = new Date().toLocaleTimeString() + " " + text;
+  box.appendChild(line);
+  while (box.childNodes.length > 500) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+function setConnected(on) {
+  $("btnConnect").disabled = on;
+  $("btnDisconnect").disabled = !on;
+  document.querySelectorAll(".cmd, #btnBoard").forEach(b => b.disabled = !on);
+  $("conn").textContent = on ? "● 연결됨" : "● 연결 안 됨";
+  $("conn").style.color = on ? "#20a040" : "#888";
+  if (!on) { $("state").textContent = "-"; $("state").style.background = "#888"; }
+}
+
+function updateStatus(m) {
+  const [, st, dist, pwm, setPwm, temp, hum, light, lamp, board, eta] = m;
+  const [name, color] = STATE_INFO[st] || [st, "#888"];
+  $("state").textContent = `${name}  (${st})`;
+  $("state").style.background = color;
+  $("v-dist").textContent = parseFloat(dist) >= 999 ? "감지 안 됨" : `${parseFloat(dist).toFixed(1)} cm`;
+  $("v-pwm").textContent = `${pwm} / ${setPwm}`;
+  $("v-temp").textContent = `${temp} °C`;
+  $("v-hum").textContent = `${hum} %`;
+  $("v-light").textContent = `${light} (조명 ${lamp === "ON" ? "켜짐" : "꺼짐"})`;
+  $("v-board").textContent = `${board} 초`;
+  $("v-eta").textContent = `${eta} 초`;
+}
+
+function handleLine(line) {
+  lastRx = Date.now();
+  const m = line.match(STATUS_RE);
+  if (m) { updateStatus(m); if ($("showStatus").checked) log(line); return; }
+  if (line.startsWith("[STATE]")) log(line, "st");
+  else if (line.startsWith("[INFO]")) log(line, "info");
+  else log(line);
+}
+
+async function readLoop() {
+  const decoder = new TextDecoderStream();
+  const closed = port.readable.pipeTo(decoder.writable).catch(() => {});
+  reader = decoder.readable.getReader();
+  let buf = "";
+  try {
+    while (keepReading) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).replace(/\r$/, "").trim();
+        buf = buf.slice(i + 1);
+        if (line) handleLine(line);
+      }
+    }
+  } catch (e) {
+    log("읽기 오류: " + e.message, "err");
+  } finally {
+    reader.releaseLock();
+    await closed;
+  }
+}
+
+async function connect() {
+  try {
+    port = await navigator.serial.requestPort();
+    // 9600 8N1, 흐름 제어 없음
+    await port.open({ baudRate: 9600, dataBits: 8, parity: "none", stopBits: 1, flowControl: "none" });
+  } catch (e) {
+    log("연결 실패: " + e.message + " (시리얼 모니터가 켜져 있으면 닫으세요)", "err");
+    port = null;
+    return;
+  }
+  writer = port.writable.getWriter();
+  keepReading = true;
+  lastRx = Date.now();
+  setConnected(true);
+  log("연결됨 · 보드가 리셋되며 약 2초 뒤부터 데이터가 옵니다", "tx");
+  readLoop().then(() => { if (keepReading) disconnect(); });
+}
+
+async function disconnect() {
+  keepReading = false;
+  try { if (reader) await reader.cancel(); } catch (e) {}
+  try { if (writer) { writer.releaseLock(); } } catch (e) {}
+  try { if (port) await port.close(); } catch (e) {}
+  port = null; reader = null; writer = null;
+  setConnected(false);
+  log("연결 해제", "tx");
+}
+
+async function send(text) {
+  if (!writer) { log("보드에 연결되어 있지 않습니다", "err"); return; }
+  await writer.write(new TextEncoder().encode(text));
+  log("> " + text, "tx");
+}
+
+$("btnConnect").onclick = connect;
+$("btnDisconnect").onclick = disconnect;
+document.querySelectorAll(".cmd").forEach(b => b.onclick = () => send(b.dataset.c));
+$("btnBoard").onclick = () => {
+  const sec = parseInt($("boardSec").value, 10);
+  if (!(sec >= 3 && sec <= 60)) { log("정차 시간은 3~60초입니다", "err"); return; }
+  send("t" + sec);
+};
+
+// 3초 넘게 데이터가 없으면 경고 (보드는 1초마다 상태를 보냄)
+setInterval(() => {
+  if (!port) return;
+  const late = Date.now() - lastRx > 3000;
+  $("conn").textContent = late ? "● 응답 없음" : "● 연결됨";
+  $("conn").style.color = late ? "#d08000" : "#20a040";
+}, 500);
+
+if (!("serial" in navigator)) { $("warn").style.display = "block"; $("btnConnect").disabled = true; }
+setConnected(false);
+</script>
+</body>
+</html>
